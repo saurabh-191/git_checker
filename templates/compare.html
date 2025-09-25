@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Branch Comparison - Git Checker</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; color: #333; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .header { text-align: center; margin-bottom: 30px; color: white; }
+        .header h1 { font-size: 2.5rem; margin-bottom: 10px; text-shadow: 2px 2px 4px rgba(0,0,0,0.3); }
+        .nav { margin-top: 15px; }
+        .nav a { color: white; text-decoration: none; padding: 8px 15px; background: rgba(255,255,255,0.2); border-radius: 5px; margin-right: 10px; }
+        .form-section { background: white; border-radius: 15px; padding: 30px; margin-bottom: 30px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        .form-row { display: flex; gap: 15px; margin-bottom: 20px; flex-wrap: wrap; }
+        .input-group { flex: 1; min-width: 200px; }
+        .input-group label { display: block; margin-bottom: 5px; font-weight: 600; color: #555; }
+        .input-group input, .input-group select { width: 100%; padding: 12px; border: 2px solid #e1e5e9; border-radius: 8px; font-size: 16px; }
+        .btn { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; padding: 12px 25px; border-radius: 8px; cursor: pointer; font-size: 16px; }
+        .loading { text-align: center; padding: 40px; color: white; display: none; }
+        .results { background: white; border-radius: 15px; padding: 25px; box-shadow: 0 5px 20px rgba(0,0,0,0.1); display: none; }
+        .comparison-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 15px; border-bottom: 2px solid #eee; }
+        .branch-info { text-align: center; }
+        .branch-name { font-size: 1.2rem; font-weight: bold; color: #667eea; }
+        .arrow { font-size: 2rem; color: #667eea; }
+        .commit-list { max-height: 600px; overflow-y: auto; }
+        .commit-item { padding: 15px; border-bottom: 1px solid #eee; transition: background 0.2s; }
+        .commit-item:hover { background: #f8f9fa; }
+        .commit-title { font-weight: bold; margin-bottom: 5px; }
+        .commit-meta { font-size: 0.9rem; color: #666; display: flex; gap: 15px; flex-wrap: wrap; }
+        .commit-sha { font-family: monospace; background: #f0f0f0; padding: 2px 6px; border-radius: 3px; }
+        .no-commits { text-align: center; padding: 40px; color: #666; }
+        .info-box { background: #e3f2fd; border: 1px solid #2196f3; border-radius: 5px; padding: 15px; margin-bottom: 20px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1><i class="fas fa-code-branch"></i> Branch Comparison</h1>
+            <p>Compare GitLab branches and find missing commits</p>
+            <div class="nav">
+                <a href="/"><i class="fab fa-github"></i> GitHub</a>
+                <a href="/search"><i class="fas fa-search"></i> Search</a>
+                <a href="/gitlab"><i class="fab fa-gitlab"></i> GitLab</a>
+                <a href="/compare"><i class="fas fa-code-branch"></i> Compare</a>
+            </div>
+        </div>
+
+        <div class="form-section">
+            <div class="info-box">
+                <strong><i class="fas fa-info-circle"></i> Branch Comparison:</strong><br>
+                This tool shows commits that exist in the <strong>source branch</strong> but are missing from the <strong>target branch</strong>.
+            </div>
+            
+            <div class="form-row">
+                <div class="input-group">
+                    <label>GitLab Repository URL</label>
+                    <input type="text" id="repoUrl" placeholder="https://gitlab.sofmen.com/username/project">
+                </div>
+            </div>
+            
+            <div class="form-row">
+                <div class="input-group">
+                    <label>Username (LDAP)</label>
+                    <input type="text" id="username" placeholder="Your LDAP username">
+                </div>
+                <div class="input-group">
+                    <label>Password</label>
+                    <input type="password" id="password" placeholder="Your LDAP password">
+                </div>
+            </div>
+            
+            <div class="form-row">
+                <div class="input-group">
+                    <label>Source Branch (has commits)</label>
+                    <select id="sourceBranch">
+                        <option value="">Select source branch...</option>
+                    </select>
+                </div>
+                <div class="input-group">
+                    <label>Target Branch (missing commits)</label>
+                    <select id="targetBranch">
+                        <option value="">Select target branch...</option>
+                    </select>
+                </div>
+            </div>
+            
+            <button class="btn" onclick="loadBranches()" id="loadBranchesBtn">
+                <i class="fas fa-download"></i> Load Branches
+            </button>
+            
+            <button class="btn" onclick="compareBranches()" id="compareBtn" style="margin-left: 10px;" disabled>
+                <i class="fas fa-code-branch"></i> Compare Branches
+            </button>
+        </div>
+
+        <div class="loading" id="loading">
+            <div style="display: inline-block; width: 40px; height: 40px; border: 4px solid rgba(255,255,255,0.3); border-radius: 50%; border-top-color: white; animation: spin 1s ease-in-out infinite;"></div>
+            <p id="loadingText">Loading...</p>
+        </div>
+
+        <div class="results" id="results">
+            <div class="comparison-header">
+                <div class="branch-info">
+                    <div class="branch-name" id="sourceBranchName">Source Branch</div>
+                    <div style="font-size: 0.9rem; color: #666;">Has these commits</div>
+                </div>
+                <div class="arrow">→</div>
+                <div class="branch-info">
+                    <div class="branch-name" id="targetBranchName">Target Branch</div>
+                    <div style="font-size: 0.9rem; color: #666;">Missing these commits</div>
+                </div>
+            </div>
+            
+            <div id="commitList" class="commit-list"></div>
+        </div>
+    </div>
+
+    <script>
+        let currentProjectPath = '';
+        let currentToken = '';
+        
+        async function loadBranches() {
+            const repoUrl = document.getElementById('repoUrl').value.trim();
+            const username = document.getElementById('username').value.trim();
+            const password = document.getElementById('password').value.trim();
+            
+            if (!repoUrl || !username || !password) {
+                alert('Please fill in all fields');
+                return;
+            }
+            
+            showLoading('Loading branches...');
+            
+            try {
+                // Create basic auth token
+                const authToken = btoa(`${username}:${password}`);
+                currentToken = authToken;
+                
+                // Parse URL to get project path
+                const match = repoUrl.match(/gitlab\.sofmen\.com\/([^\/]+\/[^\/]+)/);
+                if (!match) {
+                    throw new Error('Invalid GitLab URL format');
+                }
+                
+                currentProjectPath = match[1];
+                
+                // Load branches
+                const response = await fetch(`/api/gitlab/project/${encodeURIComponent(currentProjectPath)}/branches`, {
+                    headers: { 'Authorization': `Basic ${authToken}` }
+                });
+                
+                if (!response.ok) {
+                    throw new Error('Failed to load branches. Check your credentials.');
+                }
+                
+                const branches = await response.json();
+                populateBranchSelects(branches);
+                
+                document.getElementById('compareBtn').disabled = false;
+                
+            } catch (error) {
+                alert(error.message);
+            } finally {
+                hideLoading();
+            }
+        }
+        
+        function populateBranchSelects(branches) {
+            const sourceBranch = document.getElementById('sourceBranch');
+            const targetBranch = document.getElementById('targetBranch');
+            
+            // Clear existing options
+            sourceBranch.innerHTML = '<option value="">Select source branch...</option>';
+            targetBranch.innerHTML = '<option value="">Select target branch...</option>';
+            
+            // Add branch options
+            branches.forEach(branch => {
+                const option1 = new Option(branch.name, branch.name);
+                const option2 = new Option(branch.name, branch.name);
+                
+                if (branch.default) {
+                    option1.text += ' (default)';
+                    option2.text += ' (default)';
+                }
+                
+                sourceBranch.add(option1);
+                targetBranch.add(option2);
+            });
+        }
+        
+        async function compareBranches() {
+            const sourceBranch = document.getElementById('sourceBranch').value;
+            const targetBranch = document.getElementById('targetBranch').value;
+            
+            if (!sourceBranch || !targetBranch) {
+                alert('Please select both source and target branches');
+                return;
+            }
+            
+            if (sourceBranch === targetBranch) {
+                alert('Source and target branches cannot be the same');
+                return;
+            }
+            
+            showLoading('Comparing branches...');
+            
+            try {
+                const response = await fetch(`/api/gitlab/project/${encodeURIComponent(currentProjectPath)}/compare?source=${sourceBranch}&target=${targetBranch}`, {
+                    headers: { 'Authorization': `Basic ${currentToken}` }
+                });
+                
+                if (!response.ok) {
+                    throw new Error('Failed to compare branches');
+                }
+                
+                const comparison = await response.json();
+                displayComparison(sourceBranch, targetBranch, comparison);
+                
+            } catch (error) {
+                alert(error.message);
+            } finally {
+                hideLoading();
+            }
+        }
+        
+        function displayComparison(sourceBranch, targetBranch, comparison) {
+            document.getElementById('sourceBranchName').textContent = sourceBranch;
+            document.getElementById('targetBranchName').textContent = targetBranch;
+            
+            const commitList = document.getElementById('commitList');
+            
+            if (comparison.commits && comparison.commits.length > 0) {
+                commitList.innerHTML = comparison.commits.map(commit => `
+                    <div class="commit-item">
+                        <div class="commit-title">${commit.title}</div>
+                        <div class="commit-meta">
+                            <span><i class="fas fa-user"></i> ${commit.author_name}</span>
+                            <span><i class="fas fa-calendar"></i> ${new Date(commit.created_at).toLocaleDateString()}</span>
+                            <span class="commit-sha">${commit.id.substring(0, 8)}</span>
+                        </div>
+                    </div>
+                `).join('');
+            } else {
+                commitList.innerHTML = `
+                    <div class="no-commits">
+                        <i class="fas fa-check-circle" style="font-size: 3rem; color: #28a745; margin-bottom: 15px;"></i>
+                        <h3>No Missing Commits</h3>
+                        <p>The target branch "${targetBranch}" is up to date with "${sourceBranch}"</p>
+                    </div>
+                `;
+            }
+            
+            document.getElementById('results').style.display = 'block';
+        }
+        
+        function showLoading(text) {
+            document.getElementById('loadingText').textContent = text;
+            document.getElementById('loading').style.display = 'block';
+        }
+        
+        function hideLoading() {
+            document.getElementById('loading').style.display = 'none';
+        }
+    </script>
+    
+    <style>
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</body>
+</html>

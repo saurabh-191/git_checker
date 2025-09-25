@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GitLab Explorer - Git Checker</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg, #fc6621 0%, #fca326 100%); min-height: 100vh; color: #333; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+        .header { text-align: center; margin-bottom: 30px; color: white; }
+        .header h1 { font-size: 3rem; margin-bottom: 10px; text-shadow: 2px 2px 4px rgba(0,0,0,0.3); }
+        .nav { margin-top: 15px; }
+        .nav a { color: white; text-decoration: none; padding: 8px 15px; background: rgba(255,255,255,0.2); border-radius: 5px; margin-right: 10px; }
+        .search-section { background: white; border-radius: 15px; padding: 30px; margin-bottom: 30px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        .search-form { display: flex; gap: 15px; margin-bottom: 20px; flex-wrap: wrap; }
+        .input-group { flex: 1; min-width: 200px; }
+        .input-group label { display: block; margin-bottom: 5px; font-weight: 600; color: #555; }
+        .input-group input { width: 100%; padding: 12px; border: 2px solid #e1e5e9; border-radius: 8px; font-size: 16px; }
+        .btn { background: linear-gradient(135deg, #fc6621 0%, #fca326 100%); color: white; border: none; padding: 12px 25px; border-radius: 8px; cursor: pointer; font-size: 16px; }
+        .loading { text-align: center; padding: 40px; color: white; }
+        .results { display: none; }
+        .repo-info { background: white; border-radius: 15px; padding: 25px; margin-bottom: 20px; box-shadow: 0 5px 20px rgba(0,0,0,0.1); }
+        .repo-header { display: flex; gap: 20px; align-items: flex-start; }
+        .repo-avatar { width: 80px; height: 80px; border-radius: 50%; }
+        .repo-title { flex: 1; }
+        .repo-stats { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 15px; }
+        .stat { display: flex; align-items: center; gap: 5px; color: #666; }
+        .tech-stack { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 15px; }
+        .tech-tag { background: linear-gradient(135deg, #fc6621 0%, #fca326 100%); color: white; padding: 4px 12px; border-radius: 15px; font-size: 0.85rem; }
+        .tabs { display: flex; background: white; border-radius: 10px; margin-bottom: 20px; overflow: hidden; box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        .tab { flex: 1; padding: 15px 20px; background: #f8f9fa; border: none; cursor: pointer; font-size: 16px; transition: all 0.3s; }
+        .tab.active { background: linear-gradient(135deg, #fc6621 0%, #fca326 100%); color: white; }
+        .tab-content { background: white; border-radius: 10px; padding: 25px; box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        .commit-item, .file-item, .branch-item, .contributor-item { padding: 15px; border-bottom: 1px solid #eee; }
+        .commit-item:hover, .file-item:hover, .branch-item:hover, .contributor-item:hover { background: #f8f9fa; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1><i class="fab fa-gitlab"></i> GitLab Explorer</h1>
+            <p>Explore GitLab repositories (including private ones)</p>
+            <div class="nav">
+                <a href="/"><i class="fab fa-github"></i> GitHub</a>
+                <a href="/search"><i class="fas fa-search"></i> Search</a>
+                <a href="/gitlab"><i class="fab fa-gitlab"></i> GitLab</a>
+                <div id="userSection" style="display: inline-block; margin-left: 10px;"></div>
+            </div>
+        </div>
+
+        <div class="search-section">
+            <div class="search-form">
+                <div class="input-group">
+                    <label>GitLab Repository URL</label>
+                    <input type="text" id="gitlabUrl" placeholder="https://gitlab.sofmen.com/username/project or https://gitlab.com/username/project">
+                </div>
+                <div class="input-group">
+                    <label>Personal Access Token (required for private repos)</label>
+                    <input type="password" id="gitlabToken" placeholder="glpat-xxxxxxxxxxxxxxxxxxxx">
+                </div>
+            </div>
+            <div style="background: #fff3cd; border: 1px solid #ffeaa7; border-radius: 5px; padding: 15px; margin-bottom: 20px;">
+                <strong><i class="fas fa-info-circle"></i> For GitLab Sofmen:</strong><br>
+                • Use your LDAP credentials to login to GitLab<br>
+                • Create a Personal Access Token: Settings → Access Tokens<br>
+                • Grant <code>read_repository</code> and <code>read_api</code> scopes<br>
+                • Supports both gitlab.sofmen.com and gitlab.com
+            </div>
+            <button class="btn" onclick="exploreGitLabRepo()">
+                <i class="fab fa-gitlab"></i> Explore Repository
+            </button>
+        </div>
+
+        <div class="loading" id="loading">
+            <div style="display: inline-block; width: 40px; height: 40px; border: 4px solid rgba(255,255,255,0.3); border-radius: 50%; border-top-color: white; animation: spin 1s ease-in-out infinite;"></div>
+            <p>Loading repository data...</p>
+        </div>
+
+        <div class="results" id="results">
+            <div class="repo-info" id="repoInfo"></div>
+            
+            <div class="tabs">
+                <button class="tab active" data-tab="commits"><i class="fas fa-code-branch"></i> Commits</button>
+                <button class="tab" data-tab="tree"><i class="fas fa-folder"></i> Files</button>
+                <button class="tab" data-tab="branches"><i class="fas fa-code-branch"></i> Branches</button>
+                <button class="tab" data-tab="contributors"><i class="fas fa-users"></i> Contributors</button>
+                <button class="tab" data-tab="compare"><i class="fas fa-exchange-alt"></i> Compare</button>
+            </div>
+            
+            <div class="tab-content" id="tabContent"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize user section
+        function initUserSection() {
+            const userSection = document.getElementById('userSection');
+            userSection.innerHTML = `
+                <span style="color: white; padding: 8px 15px;">
+                    <i class="fas fa-user"></i> Anonymous User
+                </span>
+            `;
+        }
+        
+        initUserSection();
+        
+        let currentProjectPath = '';
+        let currentToken = '';
+        let currentBaseUrl = '';
+        
+        async function exploreGitLabRepo() {
+            const url = document.getElementById('gitlabUrl').value.trim();
+            const token = document.getElementById('gitlabToken').value.trim();
+            
+            if (!url) {
+                alert('Please enter a GitLab repository URL');
+                return;
+            }
+            
+            if (!token) {
+                alert('Personal Access Token is required for accessing repositories');
+                return;
+            }
+            
+            currentToken = token;
+            showLoading(true);
+            
+            try {
+                // Parse URL
+                const parseResponse = await fetch('/api/gitlab/parse-url', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url, token })
+                });
+                
+                const parseData = await parseResponse.json();
+                if (!parseData.success) {
+                    throw new Error(parseData.error);
+                }
+                
+                currentProjectPath = parseData.project_path;
+                currentBaseUrl = parseData.base_url;
+                
+                // Show which GitLab instance is being used
+                const instanceInfo = currentBaseUrl.includes('sofmen') ? 'GitLab Sofmen' : 'GitLab.com';
+                console.log(`Using ${instanceInfo}: ${currentBaseUrl}`);
+                
+                // Get project info
+                const headers = { 'Content-Type': 'application/json' };
+                if (token) headers['X-GitLab-Token'] = token;
+                
+                const projectResponse = await fetch(`/api/gitlab/project/${encodeURIComponent(currentProjectPath)}`, { headers });
+                
+                if (!projectResponse.ok) {
+                    throw new Error('Project not found or access denied. Please check your token permissions.');
+                }
+                
+                const projectData = await projectResponse.json();
+                displayProjectInfo(projectData);
+                
+                await loadTabContent('commits');
+                document.getElementById('results').style.display = 'block';
+                
+            } catch (error) {
+                alert(error.message);
+            } finally {
+                showLoading(false);
+            }
+        }
+        
+        function displayProjectInfo(project) {
+            const repoInfo = document.getElementById('repoInfo');
+            const createdDate = new Date(project.created_at).toLocaleDateString();
+            const updatedDate = new Date(project.last_activity_at).toLocaleDateString();
+            
+            repoInfo.innerHTML = `
+                <div class="repo-header">
+                    <img src="${project.avatar_url || project.owner?.avatar_url || 'https://gitlab.com/assets/gitlab_logo-7ae504fe4f68fdebb3c2034e36621930cd36ea87924c11ff65dbcb8ed50dca58.png'}" alt="${project.name}" class="repo-avatar">
+                    <div class="repo-title">
+                        <h2>
+                            <a href="${project.web_url}" target="_blank" style="color: #333; text-decoration: none;">
+                                ${project.path_with_namespace} <i class="fas fa-external-link-alt" style="font-size: 0.8em; color: #fc6621;"></i>
+                            </a>
+                        </h2>
+                        <p>${project.description || 'No description available'}</p>
+                        <div class="repo-stats">
+                            <div class="stat"><i class="fas fa-star"></i> <span>${project.star_count || 0} stars</span></div>
+                            <div class="stat"><i class="fas fa-code-branch"></i> <span>${project.forks_count || 0} forks</span></div>
+                            <div class="stat"><i class="fas fa-calendar"></i> <span>Created ${createdDate}</span></div>
+                            <div class="stat"><i class="fas fa-sync"></i> <span>Updated ${updatedDate}</span></div>
+                            <div class="stat"><i class="fas fa-${project.visibility === 'private' ? 'lock' : 'globe'}"></i> <span>${project.visibility || 'public'}</span></div>
+                        </div>
+                        <div id="techStack" class="tech-stack">
+                            <i class="fas fa-spinner fa-spin"></i> Loading tech stack...
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            loadTechStack();
+        }
+        
+        async function loadTechStack() {
+            try {
+                const headers = {};
+                if (currentToken) headers['X-GitLab-Token'] = currentToken;
+                
+                const response = await fetch(`/api/gitlab/project/${encodeURIComponent(currentProjectPath)}/tech-stack`, { headers });
+                const data = await response.json();
+                const techStackDiv = document.getElementById('techStack');
+                
+                if (data.tech_stack && data.tech_stack.length > 0) {
+                    techStackDiv.innerHTML = `
+                        <strong><i class="fas fa-cogs"></i> Tech Stack:</strong>
+                        ${data.tech_stack.map(tech => `<span class="tech-tag">${tech}</span>`).join('')}
+                    `;
+                } else {
+                    techStackDiv.innerHTML = '<strong><i class="fas fa-cogs"></i> Tech Stack:</strong> <span style="color: #666;">Not detected</span>';
+                }
+            } catch (error) {
+                document.getElementById('techStack').innerHTML = '<strong><i class="fas fa-cogs"></i> Tech Stack:</strong> <span style="color: #666;">Unable to load</span>';
+            }
+        }
+        
+        async function loadTabContent(tabName) {
+            const headers = {};
+            if (currentToken) headers['X-GitLab-Token'] = currentToken;
+            
+            const tabContent = document.getElementById('tabContent');
+            tabContent.innerHTML = '<div style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Loading...</div>';
+            
+            try {
+                let response;
+                switch (tabName) {
+                    case 'commits':
+                        response = await fetch(`/api/gitlab/project/${encodeURIComponent(currentProjectPath)}/commits`, { headers });
+                        const commits = await response.json();
+                        tabContent.innerHTML = commits.map(commit => `
+                            <div class="commit-item">
+                                <strong>${commit.title}</strong><br>
+                                <small>by ${commit.author_name} on ${new Date(commit.created_at).toLocaleDateString()}</small><br>
+                                <code>${commit.id.substring(0, 8)}</code>
+                            </div>
+                        `).join('');
+                        break;
+                    case 'tree':
+                        response = await fetch(`/api/gitlab/project/${encodeURIComponent(currentProjectPath)}/tree`, { headers });
+                        const tree = await response.json();
+                        tabContent.innerHTML = tree.tree?.map(item => `
+                            <div class="file-item">
+                                <i class="fas fa-${item.type === 'tree' ? 'folder' : 'file'}"></i>
+                                ${item.name}
+                            </div>
+                        `).join('') || 'No files found';
+                        break;
+                    case 'branches':
+                        response = await fetch(`/api/gitlab/project/${encodeURIComponent(currentProjectPath)}/branches`, { headers });
+                        const branches = await response.json();
+                        tabContent.innerHTML = branches.map(branch => `
+                            <div class="branch-item">
+                                <strong>${branch.name}</strong>
+                                ${branch.default ? '<span style="background: #28a745; color: white; padding: 2px 6px; border-radius: 3px; font-size: 0.8em;">default</span>' : ''}
+                            </div>
+                        `).join('');
+                        break;
+                    case 'contributors':
+                        response = await fetch(`/api/gitlab/project/${encodeURIComponent(currentProjectPath)}/contributors`, { headers });
+                        const contributors = await response.json();
+                        tabContent.innerHTML = contributors.map(contributor => `
+                            <div class="contributor-item">
+                                <strong>${contributor.name}</strong> - ${contributor.commits} commits
+                            </div>
+                        `).join('');
+                        break;
+                    case 'compare':
+                        await loadCompareTab();
+                        break;
+                }
+            } catch (error) {
+                tabContent.innerHTML = '<div style="text-align: center; padding: 20px; color: #666;">Error loading content</div>';
+            }
+        }
+        
+        async function loadCompareTab() {
+            const tabContent = document.getElementById('tabContent');
+            
+            try {
+                const headers = {};
+                if (currentToken) headers['X-GitLab-Token'] = currentToken;
+                
+                const response = await fetch(`/api/gitlab/project/${encodeURIComponent(currentProjectPath)}/branches`, { headers });
+                const branches = await response.json();
+                
+                tabContent.innerHTML = `
+                    <div style="background: #e3f2fd; border: 1px solid #2196f3; border-radius: 5px; padding: 15px; margin-bottom: 20px;">
+                        <strong><i class="fas fa-info-circle"></i> Branch Comparison:</strong><br>
+                        Select branches to see commits that exist in the source branch but are missing from the target branch.
+                    </div>
+                    
+                    <div style="display: flex; gap: 20px; margin-bottom: 20px; flex-wrap: wrap;">
+                        <div style="flex: 1; min-width: 200px;">
+                            <label style="display: block; margin-bottom: 5px; font-weight: 600;">Source Branch (has commits):</label>
+                            <select id="sourceBranch" style="width: 100%; padding: 10px; border: 2px solid #e1e5e9; border-radius: 5px;">
+                                <option value="">Select source branch...</option>
+                                ${branches.map(branch => `<option value="${branch.name}">${branch.name}${branch.default ? ' (default)' : ''}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div style="flex: 1; min-width: 200px;">
+                            <label style="display: block; margin-bottom: 5px; font-weight: 600;">Target Branch (missing commits):</label>
+                            <select id="targetBranch" style="width: 100%; padding: 10px; border: 2px solid #e1e5e9; border-radius: 5px;">
+                                <option value="">Select target branch...</option>
+                                ${branches.map(branch => `<option value="${branch.name}">${branch.name}${branch.default ? ' (default)' : ''}</option>`).join('')}
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <button onclick="compareBranches()" style="background: linear-gradient(135deg, #fc6621 0%, #fca326 100%); color: white; border: none; padding: 12px 25px; border-radius: 8px; cursor: pointer; font-size: 16px; margin-bottom: 20px;">
+                        <i class="fas fa-exchange-alt"></i> Compare Branches
+                    </button>
+                    
+                    <div id="comparisonResults"></div>
+                `;
+            } catch (error) {
+                tabContent.innerHTML = '<div style="text-align: center; padding: 20px; color: #666;">Error loading branches</div>';
+            }
+        }
+        
+        async function compareBranches() {
+            const sourceBranch = document.getElementById('sourceBranch').value;
+            const targetBranch = document.getElementById('targetBranch').value;
+            const resultsDiv = document.getElementById('comparisonResults');
+            
+            if (!sourceBranch || !targetBranch) {
+                alert('Please select both source and target branches');
+                return;
+            }
+            
+            if (sourceBranch === targetBranch) {
+                alert('Source and target branches cannot be the same');
+                return;
+            }
+            
+            resultsDiv.innerHTML = '<div style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Comparing branches...</div>';
+            
+            try {
+                const headers = {};
+                if (currentToken) headers['X-GitLab-Token'] = currentToken;
+                
+                const response = await fetch(`/api/gitlab/project/${encodeURIComponent(currentProjectPath)}/compare?source=${sourceBranch}&target=${targetBranch}`, { headers });
+                
+                if (!response.ok) {
+                    throw new Error('Failed to compare branches');
+                }
+                
+                const comparison = await response.json();
+                
+                if (comparison.commits && comparison.commits.length > 0) {
+                    resultsDiv.innerHTML = `
+                        <div style="background: #fff3cd; border: 1px solid #ffeaa7; border-radius: 5px; padding: 15px; margin-bottom: 20px;">
+                            <strong>Found ${comparison.commits.length} commit(s) in "${sourceBranch}" that are missing from "${targetBranch}":</strong>
+                        </div>
+                        <div style="max-height: 400px; overflow-y: auto;">
+                            ${comparison.commits.map(commit => `
+                                <div style="padding: 15px; border-bottom: 1px solid #eee; transition: background 0.2s;" onmouseover="this.style.background='#f8f9fa'" onmouseout="this.style.background='white'">
+                                    <div style="font-weight: bold; margin-bottom: 5px;">${commit.title}</div>
+                                    <div style="font-size: 0.9rem; color: #666; display: flex; gap: 15px; flex-wrap: wrap;">
+                                        <span><i class="fas fa-user"></i> ${commit.author_name}</span>
+                                        <span><i class="fas fa-calendar"></i> ${new Date(commit.created_at).toLocaleDateString()}</span>
+                                        <span style="font-family: monospace; background: #f0f0f0; padding: 2px 6px; border-radius: 3px;">${commit.id.substring(0, 8)}</span>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `;
+                } else {
+                    resultsDiv.innerHTML = `
+                        <div style="text-align: center; padding: 40px; color: #666;">
+                            <i class="fas fa-check-circle" style="font-size: 3rem; color: #28a745; margin-bottom: 15px;"></i>
+                            <h3>No Missing Commits</h3>
+                            <p>The target branch "${targetBranch}" is up to date with "${sourceBranch}"</p>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = '<div style="text-align: center; padding: 20px; color: #dc3545;">Error comparing branches</div>';
+            }
+        }
+        
+        function showLoading(show) {
+            document.getElementById('loading').style.display = show ? 'block' : 'none';
+        }
+        
+        // Tab switching
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                tab.classList.add('active');
+                loadTabContent(tab.dataset.tab);
+            });
+        });
+        
+        showLoading(false);
+    </script>
+</body>
+</html>
